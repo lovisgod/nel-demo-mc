@@ -1,0 +1,683 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>NELFUND × Mastercard — Payment Flow Simulator</title>
+<style>
+  :root{
+    --red:#EB001B; --orange:#F79E1B; --ink:#16130F; --cream:#FCFBF9;
+    --paper:#ffffff; --line:#E4E0D8; --muted:#7a736b; --green:#1B8A5A;
+    --shadow:0 24px 60px rgba(22,19,15,.14); --radius:20px;
+    --sans:-apple-system,"Segoe UI",Calibri,Roboto,Helvetica,Arial,sans-serif;
+    --serif:Georgia,"Times New Roman",serif;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%}
+  body{
+    font-family:var(--sans); color:var(--ink);
+    background:
+      radial-gradient(1200px 700px at 85% -10%, rgba(247,158,27,.12), transparent 60%),
+      radial-gradient(1000px 600px at -10% 110%, rgba(235,0,27,.10), transparent 60%),
+      var(--cream);
+    min-height:100%; display:flex; flex-direction:column; overflow-x:hidden;
+  }
+
+  /* ---------- Top bar ---------- */
+  .topbar{display:flex;align-items:center;justify-content:space-between;padding:18px 30px;gap:20px;flex-wrap:wrap}
+  .brand{display:flex;align-items:center;gap:14px}
+  .mc{width:38px;height:24px;position:relative;flex:0 0 auto}
+  .mc i{position:absolute;top:0;width:24px;height:24px;border-radius:50%}
+  .mc i.r{left:0;background:var(--red)}
+  .mc i.o{right:0;background:var(--orange);mix-blend-mode:multiply}
+  .brand .name{font-weight:700;letter-spacing:.14em;font-size:12px;color:var(--ink)}
+  .brand .sub{font-size:11px;letter-spacing:.18em;color:var(--muted)}
+  .reset{border:1px solid var(--line);background:var(--paper);color:var(--ink);
+    padding:9px 16px;border-radius:999px;font-size:13px;font-weight:600;cursor:pointer;transition:.2s}
+  .reset:hover{border-color:var(--ink)}
+
+  /* ---------- Stepper ---------- */
+  .stepper{display:flex;align-items:center;justify-content:center;gap:6px;padding:6px 20px 4px;flex-wrap:wrap}
+  .step{display:flex;align-items:center;gap:6px;opacity:.4;transition:.35s}
+  .step .dot{width:22px;height:22px;border-radius:50%;border:2px solid var(--line);
+    display:grid;place-items:center;font-size:11px;font-weight:700;background:var(--paper);color:var(--muted)}
+  .step .lbl{font-size:11.5px;letter-spacing:.08em;text-transform:uppercase;font-weight:600;color:var(--muted)}
+  .step.active{opacity:1}
+  .step.active .dot{border-color:var(--red);color:#fff;background:var(--red)}
+  .step.active .lbl{color:var(--ink)}
+  .step.done{opacity:1}
+  .step.done .dot{border-color:var(--green);background:var(--green);color:#fff}
+  .step.done .lbl{color:var(--ink)}
+  .step .bar{width:26px;height:2px;background:var(--line);border-radius:2px}
+  @media(max-width:820px){.step .lbl{display:none}.step .bar{width:16px}}
+
+  /* ---------- Stage ---------- */
+  .wrap{flex:1;display:grid;grid-template-columns:1fr 340px;gap:34px;
+    align-items:center;justify-items:center;padding:14px 40px 40px;max-width:1180px;margin:0 auto;width:100%}
+  @media(max-width:980px){.wrap{grid-template-columns:1fr;gap:20px}}
+  .stage{position:relative;width:100%;display:flex;justify-content:center;align-items:center;min-height:640px}
+
+  /* ---------- Device: phone ---------- */
+  .phone{width:340px;height:690px;background:var(--ink);border-radius:44px;padding:12px;
+    box-shadow:var(--shadow);position:relative;transition:opacity .5s, transform .5s}
+  .phone .notch{position:absolute;top:16px;left:50%;transform:translateX(-50%);width:120px;height:22px;background:#000;border-radius:0 0 16px 16px;z-index:5}
+  .screen{background:var(--cream);border-radius:34px;height:100%;overflow:hidden;position:relative}
+  .statusbar{display:flex;justify-content:space-between;align-items:center;padding:14px 22px 6px;font-size:12px;color:var(--ink);font-weight:600}
+
+  /* ---------- Device: browser ---------- */
+  .browser{width:760px;max-width:94vw;height:620px;background:var(--paper);border-radius:16px;
+    box-shadow:var(--shadow);overflow:hidden;position:relative;transition:opacity .5s, transform .5s}
+  .chrome{display:flex;align-items:center;gap:12px;padding:12px 16px;background:#f1eee9;border-bottom:1px solid var(--line)}
+  .lights{display:flex;gap:7px}
+  .lights i{width:12px;height:12px;border-radius:50%;display:block}
+  .lights .a{background:#ff5f57}.lights .b{background:#febc2e}.lights .c{background:#28c840}
+  .url{flex:1;background:#fff;border:1px solid var(--line);border-radius:8px;padding:7px 14px;font-size:12.5px;color:var(--muted);display:flex;align-items:center;gap:8px}
+  .url b{color:var(--ink);font-weight:600}
+  .lock{width:11px;height:11px;border:1.6px solid var(--green);border-radius:2px;position:relative}
+  .lock::before{content:"";position:absolute;top:-6px;left:1.5px;width:6px;height:7px;border:1.6px solid var(--green);border-bottom:none;border-radius:6px 6px 0 0}
+  .viewport{height:calc(100% - 45px);overflow:auto;position:relative}
+
+  /* device visibility */
+  .device{position:absolute;inset:0;display:flex;justify-content:center;align-items:center;
+    opacity:0;pointer-events:none;transform:translateY(14px) scale(.98);transition:opacity .5s, transform .5s}
+  .device.show{opacity:1;pointer-events:auto;transform:none}
+
+  /* ---------- Screens (inside devices) ---------- */
+  .view{position:absolute;inset:0;padding:0;opacity:0;pointer-events:none;transform:translateX(24px);
+    transition:opacity .4s ease, transform .45s cubic-bezier(.2,.8,.2,1)}
+  .view.show{opacity:1;pointer-events:auto;transform:none}
+  /* phone views start below the status bar so headings never collide with it */
+  #dev-phone .view{top:38px}
+  /* HCO modal views flow normally so the modal sizes to content */
+  .hco-body .view{position:static;inset:auto;transform:none;opacity:0;display:none;transition:opacity .3s ease}
+  .hco-body .view.show{display:block;opacity:1;transform:none}
+  .pad{padding:6px 24px 24px}
+
+  h1{font-family:var(--serif);font-size:25px;line-height:1.18;font-weight:700;margin-bottom:8px}
+  h2{font-family:var(--serif);font-size:21px;font-weight:700}
+  .eyebrow{font-size:11px;letter-spacing:.18em;text-transform:uppercase;font-weight:700;color:var(--red);margin-bottom:12px}
+  .lead{color:var(--muted);font-size:14px;line-height:1.5}
+  label.f{display:block;font-size:11.5px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);margin:14px 0 6px}
+  input.f{width:100%;padding:12px 14px;border:1.5px solid var(--line);border-radius:12px;background:#fff;font-size:14.5px;font-family:var(--sans);color:var(--ink);transition:.2s}
+  input.f:focus{outline:none;border-color:var(--red)}
+
+  .btn{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;padding:15px;border:none;border-radius:14px;
+    background:var(--ink);color:#fff;font-size:15px;font-weight:700;cursor:pointer;font-family:var(--sans);
+    transition:transform .15s, box-shadow .2s, background .2s;box-shadow:0 10px 22px rgba(22,19,15,.18)}
+  .btn:hover{transform:translateY(-2px)}
+  .btn:active{transform:translateY(0)}
+  .btn.ghost{background:#fff;color:var(--ink);border:1.5px solid var(--line);box-shadow:none}
+  .btn.pay{background:linear-gradient(100deg,#111 0%,#2a2622 100%)}
+  .btn .mc{width:30px;height:19px}
+  .btn.small{width:auto;padding:11px 18px;font-size:13.5px}
+
+  .app-hero{height:200px;background:linear-gradient(160deg,var(--red),#b80016);display:flex;flex-direction:column;justify-content:flex-end;padding:24px;color:#fff;position:relative;overflow:hidden}
+  .app-hero .glow{position:absolute;width:220px;height:220px;border-radius:50%;background:var(--orange);opacity:.5;filter:blur(10px);top:-70px;right:-50px}
+  .app-hero .glow2{position:absolute;width:150px;height:150px;border-radius:50%;background:#fff;opacity:.12;bottom:-40px;left:-30px}
+  .app-hero h1{color:#fff;position:relative}
+  .app-hero .tag{position:relative;font-size:13px;opacity:.9;margin-top:4px}
+
+  /* option cards */
+  .opt{border:1.5px solid var(--line);border-radius:14px;padding:14px;margin-top:12px;cursor:pointer;background:#fff;transition:.2s;display:flex;gap:12px;align-items:flex-start}
+  .opt:hover{border-color:var(--ink)}
+  .opt.sel{border-color:var(--red);box-shadow:0 0 0 3px rgba(235,0,27,.12)}
+  .opt .ic{width:40px;height:40px;border-radius:10px;background:#fdf0e2;display:grid;place-items:center;flex:0 0 auto;font-size:20px}
+  .opt .t{font-weight:700;font-size:14.5px;display:flex;align-items:center;gap:8px}
+  .opt .d{font-size:12.5px;color:var(--muted);margin-top:3px;line-height:1.45}
+  .pill{font-size:9.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;background:var(--orange);color:#fff;padding:2px 7px;border-radius:999px}
+
+  /* OTP */
+  .otp{display:flex;gap:9px;justify-content:center;margin:22px 0}
+  .otp span{width:42px;height:52px;border:1.5px solid var(--line);border-radius:12px;display:grid;place-items:center;
+    font-size:22px;font-weight:700;font-family:var(--serif);background:#fff;color:transparent;transition:.25s}
+  .otp span.on{color:var(--ink);border-color:var(--red);background:#fff;transform:translateY(-2px)}
+
+  /* checklist / provisioning */
+  .task{display:flex;align-items:center;gap:12px;padding:12px 0;border-bottom:1px dashed var(--line);opacity:.35;transition:.4s}
+  .task.on{opacity:1}
+  .task .ck{width:26px;height:26px;border-radius:50%;border:2px solid var(--line);flex:0 0 auto;display:grid;place-items:center;transition:.3s}
+  .task.on .ck{border-color:var(--green);background:var(--green)}
+  .task.on .ck::after{content:"";width:6px;height:11px;border:solid #fff;border-width:0 2.5px 2.5px 0;transform:rotate(45deg);margin-top:-2px;display:block}
+  .task .txt{font-size:13.5px;font-weight:600}
+  .task .sp{width:22px;height:22px;border:2.5px solid var(--line);border-top-color:var(--red);border-radius:50%;display:none;animation:spin .8s linear infinite}
+  .task.load .ck{display:none}
+  .task.load .sp{display:block}
+  @keyframes spin{to{transform:rotate(360deg)}}
+
+  /* wallet card */
+  .wcard{border-radius:18px;padding:20px;color:#fff;position:relative;overflow:hidden;
+    background:linear-gradient(120deg,#211d18,#3b3229);box-shadow:0 16px 30px rgba(22,19,15,.28);margin-top:6px}
+  .wcard .mc{position:absolute;top:18px;right:18px;width:44px;height:28px}
+  .wcard .k{font-size:10.5px;letter-spacing:.2em;text-transform:uppercase;opacity:.7}
+  .wcard .num{font-family:var(--serif);font-size:19px;letter-spacing:.12em;margin:14px 0 16px}
+  .wcard .row{display:flex;justify-content:space-between;align-items:flex-end}
+  .wcard .bal{font-family:var(--serif);font-size:26px;font-weight:700}
+  .wcard .tokchip{position:absolute;bottom:16px;right:18px;font-size:9.5px;background:rgba(255,255,255,.16);
+    padding:4px 8px;border-radius:999px;letter-spacing:.06em}
+  .c2p{display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:700;color:var(--red);
+    background:#fff;border:1px solid var(--line);padding:5px 10px;border-radius:999px;margin-top:14px}
+  .c2p .z{color:var(--orange)}
+
+  .note{background:#fff;border:1px solid var(--line);border-left:3px solid var(--orange);border-radius:10px;
+    padding:12px 14px;font-size:12.5px;color:#5c554d;line-height:1.5;margin-top:14px}
+
+  /* university portal */
+  .uni-top{background:#0f2a4a;color:#fff;padding:20px 26px;display:flex;align-items:center;gap:14px}
+  .uni-top .crest{width:42px;height:42px;border-radius:10px;background:#fff;color:#0f2a4a;display:grid;place-items:center;font-family:var(--serif);font-weight:700;font-size:20px}
+  .uni-top .h{font-family:var(--serif);font-size:18px;font-weight:700}
+  .uni-top .s{font-size:12px;opacity:.8}
+  .uni-body{padding:26px 30px}
+  .invoice{border:1px solid var(--line);border-radius:14px;overflow:hidden;margin-top:14px}
+  .invoice .ir{display:flex;justify-content:space-between;padding:13px 18px;font-size:14px;border-bottom:1px solid var(--line)}
+  .invoice .ir:last-child{border-bottom:none}
+  .invoice .ir.tot{background:#faf7f2;font-weight:700;font-size:16px;font-family:var(--serif)}
+  .badge{display:inline-block;font-size:11px;font-weight:700;padding:3px 10px;border-radius:999px}
+  .badge.unpaid{background:#fdecec;color:var(--red)}
+  .badge.paid{background:#e6f5ee;color:var(--green)}
+
+  /* MPGS HCO overlay */
+  .hco-scrim{position:absolute;inset:0;background:rgba(15,19,15,.55);backdrop-filter:blur(2px);
+    display:flex;align-items:center;justify-content:center;padding:20px;opacity:0;pointer-events:none;transition:.4s;z-index:20}
+  .hco-scrim.show{opacity:1;pointer-events:auto}
+  .hco{width:420px;max-width:100%;background:#fff;border-radius:16px;overflow:hidden;box-shadow:var(--shadow);
+    transform:translateY(18px) scale(.97);transition:.45s cubic-bezier(.2,.8,.2,1)}
+  .hco-scrim.show .hco{transform:none}
+  .hco-head{background:var(--ink);color:#fff;padding:14px 20px;display:flex;align-items:center;justify-content:space-between}
+  .hco-head .l{display:flex;align-items:center;gap:10px;font-size:12px;letter-spacing:.06em}
+  .hco-head .sec{font-size:10.5px;opacity:.7;display:flex;align-items:center;gap:5px}
+  .hco-body{padding:20px 22px}
+  .recog{border:1.5px solid var(--red);border-radius:14px;padding:14px;display:flex;gap:12px;align-items:center;background:linear-gradient(180deg,#fff,#fff7f7)}
+  .recog .av{width:40px;height:40px;border-radius:50%;background:var(--ink);color:#fff;display:grid;place-items:center;font-weight:700;font-family:var(--serif)}
+  .recog .who{font-weight:700;font-size:14px}
+  .recog .meta{font-size:11.5px;color:var(--muted)}
+  .mini-card{display:flex;align-items:center;gap:12px;border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-top:14px;background:#fff}
+  .mini-card .brandmc{width:34px;height:22px;position:relative;flex:0 0 auto}
+  .mini-card .brandmc i{position:absolute;top:0;width:22px;height:22px;border-radius:50%}
+  .mini-card .brandmc i.r{left:0;background:var(--red)}
+  .mini-card .brandmc i.o{right:0;background:var(--orange);mix-blend-mode:multiply}
+  .mini-card .cn{font-weight:700;font-size:14px;letter-spacing:.06em}
+  .mini-card .ce{font-size:11.5px;color:var(--muted)}
+  .divider{display:flex;align-items:center;gap:12px;color:var(--muted);font-size:11px;margin:16px 0;text-transform:uppercase;letter-spacing:.1em}
+  .divider::before,.divider::after{content:"";height:1px;background:var(--line);flex:1}
+  .manual{display:none;margin-top:4px}
+  .manual.show{display:block;animation:fade .4s}
+  @keyframes fade{from{opacity:0;transform:translateY(6px)}to{opacity:1}}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .linkbtn{background:none;border:none;color:var(--red);font-weight:700;font-size:12.5px;cursor:pointer;text-decoration:underline;font-family:var(--sans)}
+
+  /* success */
+  .success{display:flex;flex-direction:column;align-items:center;text-align:center;padding:30px 26px}
+  .tick{width:84px;height:84px;border-radius:50%;background:var(--green);display:grid;place-items:center;margin-bottom:18px;
+    box-shadow:0 12px 26px rgba(27,138,90,.35);animation:pop .5s cubic-bezier(.2,1.4,.4,1)}
+  .tick::after{content:"";width:20px;height:38px;border:solid #fff;border-width:0 6px 6px 0;transform:rotate(45deg);margin-top:-8px}
+  @keyframes pop{from{transform:scale(.4);opacity:0}}
+  .receipt{width:100%;border:1px dashed var(--line);border-radius:12px;padding:14px 16px;margin-top:18px;text-align:left}
+  .receipt .rr{display:flex;justify-content:space-between;font-size:13px;padding:6px 0}
+  .receipt .rr b{font-family:var(--serif)}
+
+  .foot-actions{position:absolute;bottom:0;left:0;right:0;padding:16px 24px 22px;background:linear-gradient(180deg,transparent,var(--cream) 30%)}
+  .browser .foot-actions{background:linear-gradient(180deg,transparent,#fff 30%)}
+
+  /* narration panel */
+  .narrate{width:100%;max-width:340px;align-self:center}
+  .narrate .card{background:var(--paper);border:1px solid var(--line);border-radius:18px;padding:22px;box-shadow:0 12px 30px rgba(22,19,15,.06)}
+  .narrate .eyebrow{margin-bottom:10px}
+  .narrate h3{font-family:var(--serif);font-size:19px;margin-bottom:8px;transition:.3s}
+  .narrate p{font-size:13.5px;color:#5c554d;line-height:1.55;transition:.3s}
+  .layers{margin-top:16px;display:flex;flex-direction:column;gap:8px}
+  .layer{display:flex;align-items:center;gap:10px;font-size:12px;color:var(--muted);opacity:.45;transition:.35s}
+  .layer .d{width:9px;height:9px;border-radius:50%;background:var(--line)}
+  .layer.on{opacity:1;color:var(--ink);font-weight:600}
+  .layer.on .d{background:var(--red);box-shadow:0 0 0 4px rgba(235,0,27,.14)}
+  .nav{display:flex;gap:10px;margin-top:18px}
+  .nav .btn{padding:12px}
+  @media(max-width:980px){.narrate{max-width:760px;order:2}}
+
+  .hint{font-size:11.5px;color:var(--muted);text-align:center;margin-top:10px}
+  .kbd{font-family:var(--sans);border:1px solid var(--line);border-bottom-width:2px;border-radius:6px;padding:1px 7px;font-size:11px;background:#fff}
+</style>
+</head>
+<body>
+  <div class="topbar">
+    <div class="brand">
+      <div class="mc"><i class="r"></i><i class="o"></i></div>
+      <div>
+        <div class="name">NELFUND × MASTERCARD</div>
+        <div class="sub">CONTROLLED DISBURSEMENT · FLOW SIMULATOR</div>
+      </div>
+    </div>
+    <button class="reset" onclick="resetFlow()">↺ Restart demo</button>
+  </div>
+
+  <div class="stepper" id="stepper"></div>
+
+  <div class="wrap">
+    <div class="stage">
+      <!-- ============ PHONE (NELFUND app) ============ -->
+      <div class="device" id="dev-phone">
+        <div class="phone">
+          <div class="notch"></div>
+          <div class="screen">
+            <div class="statusbar"><span>9:41</span><span>NELFUND ▪ 5G ▪ 100%</span></div>
+
+            <!-- 0 welcome -->
+            <section class="view" data-stage="0">
+              <div class="app-hero">
+                <div class="glow"></div><div class="glow2"></div>
+                <div class="mc" style="margin-bottom:10px"><i class="r"></i><i class="o"></i></div>
+                <h1>Your tuition,<br>in your control.</h1>
+                <div class="tag">Create a NELFUND wallet to pay your school directly.</div>
+              </div>
+              <div class="pad">
+                <div class="note">This wallet holds your tuition funds and pays approved schools only — no transfers, no withdrawals.</div>
+              </div>
+              <div class="foot-actions"><button class="btn" onclick="go(1)">Get started →</button></div>
+            </section>
+
+            <!-- 1 register -->
+            <section class="view" data-stage="1">
+              <div class="pad" style="padding-top:16px">
+                <div class="eyebrow">Step 1 · Register</div>
+                <h1>Create your account</h1>
+                <label class="f">Full name</label>
+                <input class="f" id="r-name" value="Adaeze Okonkwo">
+                <label class="f">Email address</label>
+                <input class="f" id="r-email" value="adaeze.okonkwo@student.unilag.edu.ng">
+                <label class="f">Phone number</label>
+                <input class="f" id="r-phone" value="+234 802 445 1190">
+                <label class="f">NELFUND ID</label>
+                <input class="f" id="r-id" value="NLF-2026-7741-AO">
+              </div>
+              <div class="foot-actions"><button class="btn" onclick="go(2)">Continue →</button></div>
+            </section>
+
+            <!-- 2 verify -->
+            <section class="view" data-stage="2">
+              <div class="pad" style="padding-top:20px">
+                <div class="eyebrow">Step 2 · Verify identity</div>
+                <h1>Confirm it&rsquo;s you</h1>
+                <p class="lead">We sent a 6-digit code to your phone and email. Identity is bound to your NELFUND ID.</p>
+                <div class="otp" id="otp">
+                  <span></span><span></span><span></span><span></span><span></span><span></span>
+                </div>
+                <div class="note">Binding email + phone + NELFUND ID means every future payment is tied to a verified student — no impersonation.</div>
+              </div>
+              <div class="foot-actions"><button class="btn" id="verifyBtn" onclick="go(3)">Verify &amp; continue →</button></div>
+            </section>
+
+            <!-- 3 choose wallet -->
+            <section class="view" data-stage="3">
+              <div class="pad" style="padding-top:16px">
+                <div class="eyebrow">Step 3 · Create wallet</div>
+                <h1>Choose your wallet</h1>
+                <div class="opt sel" id="opt-a" onclick="pick('a')">
+                  <div class="ic">🏦</div>
+                  <div><div class="t">Account only</div>
+                    <div class="d">A tokenised tuition account. Pay online with Click to Pay — no plastic needed.</div></div>
+                </div>
+                <div class="opt" id="opt-b" onclick="pick('b')">
+                  <div class="ic">💳</div>
+                  <div><div class="t">Account + Card <span class="pill">Recommended</span></div>
+                    <div class="d">Everything above, plus a virtual Mastercard you can use on any MPGS checkout page.</div></div>
+                </div>
+              </div>
+              <div class="foot-actions"><button class="btn" onclick="startProvision()">Create wallet →</button></div>
+            </section>
+
+            <!-- 4 provisioning -->
+            <section class="view" data-stage="4">
+              <div class="pad" style="padding-top:22px">
+                <div class="eyebrow">Step 3 · Create wallet</div>
+                <h1>Setting things up</h1>
+                <div style="margin-top:10px">
+                  <div class="task" id="t1"><div class="ck"></div><div class="sp"></div><div class="txt">Provisioning your tuition wallet</div></div>
+                  <div class="task" id="t2"><div class="ck"></div><div class="sp"></div><div class="txt">Tokenising credential — a token, not your PAN</div></div>
+                  <div class="task" id="t3"><div class="ck"></div><div class="sp"></div><div class="txt">Enrolling into the Click to Pay directory</div></div>
+                </div>
+                <div class="c2p" id="c2pchip" style="opacity:0"><div class="mc" style="width:16px;height:11px;position:relative;display:inline-block"><i class="r" style="position:absolute;left:0;width:11px;height:11px;border-radius:50%;background:var(--red)"></i><i class="o" style="position:absolute;right:0;width:11px;height:11px;border-radius:50%;background:var(--orange);mix-blend-mode:multiply"></i></div> Ready for <span class="z">&nbsp;Click to Pay</span></div>
+              </div>
+              <div class="foot-actions"><button class="btn" id="provBtn" disabled style="opacity:.5" onclick="go(5)">Continue →</button></div>
+            </section>
+
+            <!-- 5 funded -->
+            <section class="view" data-stage="5">
+              <div class="pad" style="padding-top:16px">
+                <div class="eyebrow">Step 4 · Funded by NELFUND</div>
+                <h1>Tuition credited</h1>
+                <div class="wcard">
+                  <div class="mc"><i class="r"></i><i class="o"></i></div>
+                  <div class="k">NELFUND Tuition Wallet</div>
+                  <div class="num" id="w-num">•••• •••• •••• 7741</div>
+                  <div class="row">
+                    <div><div class="k">Balance</div><div class="bal" id="w-bal">₦0</div></div>
+                    <div style="text-align:right"><div class="k">Holder</div><div style="font-family:var(--serif);font-size:14px">A. OKONKWO</div></div>
+                  </div>
+                  <div class="tokchip">🔒 Tokenised</div>
+                </div>
+                <div class="note" id="fundNote">NELFUND has disbursed your tuition directly into this wallet. It can only be spent at approved schools.</div>
+              </div>
+              <div class="foot-actions"><button class="btn" onclick="toUniversity()">Go to school portal →</button></div>
+            </section>
+          </div>
+        </div>
+      </div>
+
+      <!-- ============ BROWSER (University + MPGS) ============ -->
+      <div class="device" id="dev-browser">
+        <div class="browser">
+          <div class="chrome">
+            <div class="lights"><i class="a"></i><i class="b"></i><i class="c"></i></div>
+            <div class="url"><span class="lock"></span><span>https://</span><b>pay.unilag.edu.ng</b><span>/tuition</span></div>
+          </div>
+          <div class="viewport">
+            <!-- 6 portal -->
+            <section class="view" data-stage="6">
+              <div class="uni-top">
+                <div class="crest">U</div>
+                <div><div class="h">University of Lagos</div><div class="s">Student Fee Portal · 2025/2026 Session</div></div>
+              </div>
+              <div class="uni-body">
+                <div style="display:flex;justify-content:space-between;align-items:center">
+                  <div><div class="eyebrow" style="margin-bottom:4px">Outstanding tuition</div>
+                  <h2>Adaeze Okonkwo</h2><div class="lead">Matric No. 190401052 · Faculty of Law</div></div>
+                  <span class="badge unpaid" id="feeBadge">Unpaid</span>
+                </div>
+                <div class="invoice">
+                  <div class="ir"><span>Tuition fee</span><span>₦420,000</span></div>
+                  <div class="ir"><span>Faculty levy</span><span>₦25,000</span></div>
+                  <div class="ir"><span>ICT &amp; library</span><span>₦5,000</span></div>
+                  <div class="ir tot"><span>Total due</span><span>₦450,000</span></div>
+                </div>
+                <div style="margin-top:22px">
+                  <button class="btn pay" onclick="openHCO()">
+                    <span class="mc"><i class="r"></i><i class="o"></i></span>
+                    Pay with NELFUND
+                  </button>
+                  <div class="hint">The button opens a secure Mastercard checkout (MPGS) using Click to Pay.</div>
+                </div>
+              </div>
+            </section>
+
+            <!-- 8 success (browser) -->
+            <section class="view" data-stage="8">
+              <div class="success">
+                <div class="tick"></div>
+                <h1>Payment successful</h1>
+                <p class="lead">₦450,000 was debited from your NELFUND tuition wallet and confirmed by the school in real time.</p>
+                <div class="receipt">
+                  <div class="rr"><span>Amount</span><b>₦450,000</b></div>
+                  <div class="rr"><span>Paid to</span><b>University of Lagos</b></div>
+                  <div class="rr"><span>Method</span><b>Click to Pay · MPGS</b></div>
+                  <div class="rr"><span>Wallet balance</span><b>₦0</b></div>
+                  <div class="rr"><span>Reference</span><b>C2P-8841-UNILAG</b></div>
+                </div>
+                <div class="note" style="text-align:left">Fully traceable: one verified identity links onboarding, tokenisation and this payment — no double payment, no refund workflow.</div>
+              </div>
+            </section>
+          </div>
+
+          <!-- MPGS Hosted Checkout overlay -->
+          <div class="hco-scrim" id="hco">
+            <div class="hco">
+              <div class="hco-head">
+                <div class="l"><span class="mc" style="width:26px;height:16px"><i class="r"></i><i class="o"></i></span> MPGS Hosted Checkout</div>
+                <div class="sec"><span class="lock" style="border-color:#fff"></span> Secure</div>
+              </div>
+              <div class="hco-body">
+                <!-- checkout view 7 -->
+                <section class="view show" data-hco="pay">
+                  <div class="eyebrow" style="margin-bottom:8px">Click to Pay recognised you</div>
+                  <div class="recog">
+                    <div class="av">AO</div>
+                    <div><div class="who">Adaeze Okonkwo</div>
+                      <div class="meta">adaeze.okonkwo@…edu.ng · +234 ••• ••• 1190</div></div>
+                  </div>
+                  <div class="mini-card">
+                    <div class="brandmc"><i class="r"></i><i class="o"></i></div>
+                    <div style="flex:1"><div class="cn">NELFUND •••• 7741</div><div class="ce">Tuition wallet · token, not card number</div></div>
+                    <div style="font-size:18px">✓</div>
+                  </div>
+                  <button class="btn" style="margin-top:18px" onclick="pay()">Pay ₦450,000</button>
+                  <div class="divider">or</div>
+                  <button class="linkbtn" onclick="toggleManual()">Enter my NELFUND card manually</button>
+                  <div class="manual" id="manual">
+                    <label class="f">Card number</label>
+                    <input class="f" value="5399 8300 0000 7741">
+                    <div class="grid2" style="margin-top:2px">
+                      <div><label class="f">Expiry</label><input class="f" value="08 / 29"></div>
+                      <div><label class="f">CVC</label><input class="f" value="•••"></div>
+                    </div>
+                    <button class="btn" style="margin-top:16px" onclick="pay()">Pay ₦450,000</button>
+                  </div>
+                </section>
+                <!-- processing -->
+                <section class="view" data-hco="proc">
+                  <div style="display:flex;flex-direction:column;align-items:center;padding:34px 10px">
+                    <div class="task load" style="border:none;opacity:1"><div class="sp" style="width:44px;height:44px;border-width:4px;display:block"></div></div>
+                    <div style="margin-top:20px;font-family:var(--serif);font-size:19px" id="procTxt">Authorising via Click to Pay…</div>
+                    <div class="lead" style="margin-top:6px;text-align:center">Routing the token through MPGS to your issuer.</div>
+                  </div>
+                </section>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ============ Narration ============ -->
+    <div class="narrate">
+      <div class="card">
+        <div class="eyebrow">Behind the scenes</div>
+        <h3 id="n-title">Onboarding the student</h3>
+        <p id="n-body">Follow the journey from a new student to a fully controlled tuition payment. Advance with the buttons below.</p>
+        <div class="layers">
+          <div class="layer" id="l-id"><span class="d"></span> Identity binding</div>
+          <div class="layer" id="l-tok"><span class="d"></span> Tokenisation</div>
+          <div class="layer" id="l-c2p"><span class="d"></span> Click to Pay (C2P)</div>
+          <div class="layer" id="l-mpgs"><span class="d"></span> MPGS rails</div>
+        </div>
+        <div class="nav">
+          <button class="btn ghost" id="backBtn" onclick="back()">← Back</button>
+          <button class="btn" id="nextBtn" onclick="next()">Next →</button>
+        </div>
+      </div>
+      <div class="hint">Tip: press <span class="kbd">→</span> / <span class="kbd">←</span> to navigate</div>
+    </div>
+  </div>
+
+<script>
+  // ---- flow config ----
+  var steps = [
+    {label:"Register"}, {label:"Verify"}, {label:"Wallet"},
+    {label:"Fund"}, {label:"Pay"}, {label:"Confirm"}, {label:"Done"}
+  ];
+  // map stage(0-8) -> stepper phase(0-6)
+  var stagePhase = [0,0,1,2,2,3,4,5,6];
+  var stageDevice = ["phone","phone","phone","phone","phone","phone","browser","browser","browser"];
+  var narr = [
+    {t:"Onboarding the student", b:"The student registers on the NELFUND platform — the first step toward a wallet that only they can trigger.", layers:[]},
+    {t:"Capturing identity", b:"Name, email, phone and NELFUND ID are collected. These become the anchor for every future payment.", layers:[]},
+    {t:"Binding a verified identity", b:"A one-time code binds email + phone + NELFUND ID together, so the wallet can never be used by an impostor.", layers:["id"]},
+    {t:"Choosing the wallet type", b:"The student picks an account only, or account + a virtual Mastercard. Either can pay online.", layers:["id"]},
+    {t:"Provisioning & enrolling", b:"NELFUND provisions the wallet, tokenises the credential (a token, never the PAN) and auto-enrols it into the Click to Pay directory.", layers:["id","tok","c2p"]},
+    {t:"Funded by NELFUND", b:"NELFUND disburses tuition directly into the student's wallet. Funds are restricted to approved schools only.", layers:["id","tok"]},
+    {t:"On the university site", b:"The school portal shows a Pay with NELFUND button next to the outstanding fee. Nothing moves until the student clicks it.", layers:["id","tok","c2p","mpgs"]},
+    {t:"Secure checkout (MPGS + C2P)", b:"The button opens the MPGS Hosted Checkout. Click to Pay recognises the student and surfaces their tokenised wallet — one tap, no card typing.", layers:["id","tok","c2p","mpgs"]},
+    {t:"Confirmed & traceable", b:"The wallet is debited, the school is confirmed instantly, and the whole chain ties back to one verified identity.", layers:["id","tok","c2p","mpgs"]}
+  ];
+
+  var stage = 0;
+  var maxStage = 0;
+  var selWallet = 'a';
+
+  // build stepper
+  var stepEl = document.getElementById('stepper');
+  steps.forEach(function(s,i){
+    if(i>0){var b=document.createElement('div');b.className='bar';stepEl.appendChild(b);}
+    var d=document.createElement('div');d.className='step';d.id='st'+i;
+    d.innerHTML='<div class="dot">'+(i+1)+'</div><div class="lbl">'+s.label+'</div>';
+    stepEl.appendChild(d);
+  });
+
+  function render(){
+    // devices
+    document.getElementById('dev-phone').classList.toggle('show', stageDevice[stage]==='phone');
+    document.getElementById('dev-browser').classList.toggle('show', stageDevice[stage]==='browser');
+    // views
+    document.querySelectorAll('.view[data-stage]').forEach(function(v){
+      v.classList.toggle('show', +v.getAttribute('data-stage')===stage);
+    });
+    // stepper
+    var ph = stagePhase[stage];
+    steps.forEach(function(s,i){
+      var el=document.getElementById('st'+i);
+      el.classList.toggle('active', i===ph);
+      el.classList.toggle('done', i<ph);
+    });
+    // narration
+    var n=narr[stage];
+    var nt=document.getElementById('n-title'), nb=document.getElementById('n-body');
+    nt.style.opacity=0; nb.style.opacity=0;
+    setTimeout(function(){nt.textContent=n.t; nb.textContent=n.b; nt.style.opacity=1; nb.style.opacity=1;},160);
+    ['id','tok','c2p','mpgs'].forEach(function(k){
+      document.getElementById('l-'+k).classList.toggle('on', n.layers.indexOf(k)>=0);
+    });
+    // nav buttons
+    document.getElementById('backBtn').style.visibility = stage===0?'hidden':'visible';
+    var nb2=document.getElementById('nextBtn');
+    if(stage>=8){nb2.textContent='Restart ↺'; nb2.onclick=resetFlow;}
+    else{nb2.textContent='Next →'; nb2.onclick=next;}
+    // stage-specific
+    if(stage===2) fillOtp();
+    if(stage===5) fundWallet();
+  }
+
+  function go(s){ stage=s; if(s>maxStage)maxStage=s; render(); }
+  function next(){
+    if(stage===3){ startProvision(); return; }
+    if(stage===4){ if(!document.getElementById('provBtn').disabled) go(5); return; }
+    if(stage===6){ openHCO(); return; }
+    if(stage===7){ pay(); return; }
+    if(stage<8) go(stage+1);
+  }
+  function back(){
+    closeHCO();
+    if(stage===8){ go(6); return; }
+    if(stage>0) go(stage-1);
+  }
+
+  // step 2 OTP autofill
+  function fillOtp(){
+    var code=['4','7','2','9','1','5']; var boxes=document.querySelectorAll('#otp span');
+    boxes.forEach(function(b){b.classList.remove('on');b.textContent='';});
+    code.forEach(function(d,i){ setTimeout(function(){ boxes[i].textContent=d; boxes[i].classList.add('on'); },220*(i+1)); });
+  }
+
+  // step 3 wallet pick
+  function pick(w){ selWallet=w;
+    document.getElementById('opt-a').classList.toggle('sel', w==='a');
+    document.getElementById('opt-b').classList.toggle('sel', w==='b');
+  }
+
+  // step 4 provisioning animation
+  var provRunning=false;
+  function startProvision(){
+    go(4);
+    if(provRunning) return; provRunning=true;
+    var ids=['t1','t2','t3']; var i=0;
+    ids.forEach(function(id){var t=document.getElementById(id);t.classList.remove('on','load');});
+    document.getElementById('c2pchip').style.opacity=0;
+    var provBtn=document.getElementById('provBtn'); provBtn.disabled=true; provBtn.style.opacity=.5;
+    function run(){
+      if(i>=ids.length){
+        document.getElementById('c2pchip').style.transition='.5s';
+        document.getElementById('c2pchip').style.opacity=1;
+        provBtn.disabled=false; provBtn.style.opacity=1; provRunning=false; return;
+      }
+      var t=document.getElementById(ids[i]); t.classList.add('on','load');
+      setTimeout(function(){ t.classList.remove('load'); i++; setTimeout(run,340); }, 1000);
+    }
+    run();
+  }
+
+  // step 5 fund count-up
+  var funded=false;
+  function fundWallet(){
+    if(funded) { document.getElementById('w-bal').textContent='₦450,000'; return; }
+    funded=true; var bal=document.getElementById('w-bal'); var target=450000; var cur=0;
+    var iv=setInterval(function(){ cur+=22500; if(cur>=target){cur=target;clearInterval(iv);}
+      bal.textContent='₦'+cur.toLocaleString(); },26);
+  }
+
+  function toUniversity(){ go(6); }
+
+  // MPGS Hosted Checkout
+  function openHCO(){
+    if(stage!==6) go(6);
+    stage=7; if(stage>maxStage)maxStage=stage;
+    // keep browser portal visible behind scrim
+    document.querySelectorAll('.view[data-stage]').forEach(function(v){
+      v.classList.toggle('show', +v.getAttribute('data-stage')===6);
+    });
+    document.getElementById('dev-browser').classList.add('show');
+    document.getElementById('dev-phone').classList.remove('show');
+    setTimeout(function(){ document.getElementById('hco').classList.add('show'); },80);
+    // stepper + narration for stage 7
+    updateChromeForStage(7);
+    setHcoView('pay');
+  }
+  function closeHCO(){ document.getElementById('hco').classList.remove('show'); }
+  function toggleManual(){ document.getElementById('manual').classList.toggle('show'); }
+  function setHcoView(v){
+    document.querySelectorAll('.view[data-hco]').forEach(function(el){
+      el.classList.toggle('show', el.getAttribute('data-hco')===v);
+    });
+  }
+  function updateChromeForStage(s){
+    var ph=stagePhase[s];
+    steps.forEach(function(x,i){var el=document.getElementById('st'+i);
+      el.classList.toggle('active',i===ph); el.classList.toggle('done',i<ph);});
+    var n=narr[s], nt=document.getElementById('n-title'), nb=document.getElementById('n-body');
+    nt.textContent=n.t; nb.textContent=n.b;
+    ['id','tok','c2p','mpgs'].forEach(function(k){document.getElementById('l-'+k).classList.toggle('on',n.layers.indexOf(k)>=0);});
+    document.getElementById('backBtn').style.visibility='visible';
+    var nb2=document.getElementById('nextBtn'); nb2.textContent='Next →'; nb2.onclick=next;
+  }
+  function pay(){
+    setHcoView('proc');
+    var txt=document.getElementById('procTxt');
+    txt.textContent='Authorising via Click to Pay…';
+    setTimeout(function(){txt.textContent='Debiting NELFUND wallet…';},1100);
+    setTimeout(function(){txt.textContent='Confirming with University of Lagos…';},2100);
+    setTimeout(function(){
+      closeHCO();
+      document.getElementById('feeBadge').className='badge paid';
+      document.getElementById('feeBadge').textContent='Paid';
+      setTimeout(function(){ go(8); setHcoView('pay'); document.getElementById('manual').classList.remove('show'); },420);
+    },3100);
+  }
+
+  function resetFlow(){
+    stage=0; maxStage=0; selWallet='a'; funded=false; provRunning=false;
+    pick('a'); closeHCO(); setHcoView('pay');
+    document.getElementById('manual').classList.remove('show');
+    document.getElementById('feeBadge').className='badge unpaid';
+    document.getElementById('feeBadge').textContent='Unpaid';
+    document.getElementById('w-bal').textContent='₦0';
+    ['t1','t2','t3'].forEach(function(id){document.getElementById(id).classList.remove('on','load');});
+    document.getElementById('c2pchip').style.opacity=0;
+    document.getElementById('provBtn').disabled=true; document.getElementById('provBtn').style.opacity=.5;
+    render();
+  }
+
+  // keyboard
+  document.addEventListener('keydown',function(e){
+    if(e.key==='ArrowRight') next();
+    if(e.key==='ArrowLeft') back();
+  });
+
+  render();
+</script>
+</body>
+</html>
